@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <title>高级哑光圣诞树</title>
+  <script src="https://unpkg.com/three@0.156.1/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.min.js"></script>
+  <style>
+    body {margin:0;overflow:hidden;background:#233b2a;}
+    #tree {width:100vw;height:100vh;display:block;}
+    #preview {position:fixed;right:1em;bottom:1em;width:220px;z-index:11;background:#000;border-radius:12px;box-shadow:0 0 12px #888;}
+    #hud {position:fixed;top:0;left:0;width:100vw;text-align:center;color:#fff;font-size:1.15em;padding:.5em 0;font-family:"微软雅黑","Arial";}
+  </style>
+</head>
+<body>
+<div id="hud">手张开=散开，手握拳=合拢</div>
+<canvas id="tree"></canvas>
+<video id="preview" autoplay playsinline></video>
+<script>
+const MATTE_GREEN = 0x375f3b;
+const MATTE_GOLD = 0xc9b700;
+const MATTE_RED = 0xb2261d;
+const MATTE_WHITE = 0xf3f2ed;
+const BG = "#233b2a";
+
+const renderer = new THREE.WebGLRenderer({canvas:tree,antialias:true});
+renderer.setClearColor(BG,1);
+renderer.setSize(window.innerWidth,window.innerHeight);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(74,window.innerWidth/window.innerHeight,.1,120);
+camera.position.set(0,13,42);
+camera.lookAt(0,10,0);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.44));
+scene.add(new THREE.PointLight(0xfaf9de, 0.33, 100).position.set(0,35,24));
+
+const treeGroup = new THREE.Group(); scene.add(treeGroup);
+
+// 圣诞树：粒子更小、疏松、分层感
+function createMatteTree() {
+  treeGroup.clear();
+  const LAYERS = 17, baseR = 7.8, tipR = 1.1, totH = 24;
+  let colorPool = [MATTE_GREEN, MATTE_GOLD, MATTE_RED, MATTE_WHITE];
+  for(let i=0;i<LAYERS;i++){
+    const frac = i/(LAYERS-1), y = 2+frac*totH;
+    const r = baseR*(1-frac)+tipR*frac + 0.6*Math.sin(frac*Math.PI);
+    let nodes = Math.round(28 + frac*24); // 每层更密
+    for(let j=0;j<nodes;j++){
+      const a = Math.PI * 2 * j / nodes;
+      // 疏松布局——摇摆层、没紧贴
+      const px = Math.cos(a)*r + 0.12*Math.sin(i*1.2+j*0.9);
+      const py = y + 0.12*Math.sin(j/2.1 + i*0.7);
+      const pz = Math.sin(a)*r + 0.13*Math.sin(j*1.9 + i*0.42);
+      let t = Math.random();
+      // ---- 球体粒子 ----
+      if(t<0.82){
+        let col = colorPool[(j+i)%colorPool.length];
+        let mat = new THREE.MeshStandardMaterial({
+          color: col,
+          roughness: 0.78, // 哑光质感
+          metalness: col===MATTE_GOLD ? 0.36 : 0.09,
+        });
+        let ball = new THREE.Mesh(new THREE.SphereGeometry(0.18+(frac*0.07), 15,14), mat);
+        ball.position.set(px, py, pz);
+        treeGroup.add(ball);
+      // ---- 立方体 ----
+      } else if(t<0.93){
+        let mat = new THREE.MeshStandardMaterial({
+          color: MATTE_GOLD,
+          roughness: 0.76,
+          metalness: 0.42,
+        });
+        let cube = new THREE.Mesh(new THREE.BoxGeometry(0.16+frac*0.09,0.16+frac*0.09,0.16+frac*0.09), mat);
+        cube.position.set(px, py, pz);
+        cube.rotation.set(Math.random()*Math.PI,Math.random()*Math.PI,Math.random()*Math.PI);
+        treeGroup.add(cube);
+      // ---- 糖果棍 ----
+      } else {
+        let col = t>.96 ? MATTE_GOLD : MATTE_RED;
+        let mat = new THREE.MeshStandardMaterial({
+          color: col,
+          roughness: 0.81,
+          metalness: col===MATTE_GOLD ? 0.18 : 0.11,
+        });
+        let stick = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.04+frac*0.07, 0.04+frac*0.07, 0.97+frac*1.6, 12),
+          mat
+        );
+        stick.position.set(px, py, pz);
+        stick.rotation.set(Math.random()*Math.PI, 0, Math.random()*Math.PI);
+        treeGroup.add(stick);
+      }
+    }
+  }
+  // 星星
+  let star = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(1.03, 1),
+    new THREE.MeshStandardMaterial({ 
+      color: MATTE_GOLD,
+      roughness: 0.058, metalness: 0.42
+    })
+  );
+  star.position.set(0, totH+2.4, 0);
+  treeGroup.add(star);
+  // 树桩
+  let trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.42,0.59,2.28,14),
+    new THREE.MeshStandardMaterial({color:0x563b28,roughness:0.81,metalness:0.08})
+  );
+  trunk.position.set(0,2.15,0); treeGroup.add(trunk);
+  // 雪地圈
+  let snow = new THREE.Mesh(
+    new THREE.TorusGeometry(8.3,0.22,30,100),
+    new THREE.MeshStandardMaterial({color:MATTE_WHITE, roughness:0.51, metalness:0.12})
+  );
+  snow.position.set(0,1.2,0); snow.rotation.x=Math.PI/2;
+  treeGroup.add(snow);
+}
+createMatteTree();
+
+// 状态切换
+let treeState = "gathered"; // gathered | scattered
+function setTreeState(state) {
+  if (state === treeState) return;
+  treeState = state;
+  document.getElementById("hud").innerText =
+    "手张开=散开，手握拳=合拢\n状态：" +
+    (state === "scattered" ? "松散炫彩散开" : "高级哑光合拢");
+}
+function animate(){
+  treeGroup.rotation.y += 0.003;
+  // 状态动画表现
+  const tgt = treeState==="scattered"?1.22:1.0;
+  treeGroup.scale.lerp(new THREE.Vector3(tgt,tgt,tgt), 0.08);
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+animate();
+
+// MediaPipe Hands手势控制
+const preview = document.getElementById('preview');
+const hands = new Hands({ locateFile: file=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
+hands.setOptions({
+  maxNumHands:1, modelComplexity:1, minDetectionConfidence:0.54, minTrackingConfidence:0.54,
+});
+hands.onResults(results=>{
+  if(results.multiHandLandmarks && results.multiHandLandmarks.length){
+    document.getElementById('hud').style.background="#004e2acc";
+    document.getElementById('hud').innerText =
+      "已识别手势!\n" +
+      (treeState==="scattered"?"松散炫彩散开":"高级哑光合拢");
+    const lm = results.multiHandLandmarks[0];
+    const isFist = lm[8].y > lm[6].y && lm[4].y > lm[3].y;
+    const isHandOpen = lm[8].y < lm[6].y && lm[12].y < lm[10].y;
+    if (isFist) setTreeState("gathered");
+    else if (isHandOpen) setTreeState("scattered");
+  } else {
+    document.getElementById('hud').style.background="rgba(30,12,0,0.42)";
+    document.getElementById('hud').innerText = "请将整只手放入摄像头前…";
+    setTreeState("gathered");
+  }
+});
+async function initCamera() {
+  let stream = await navigator.mediaDevices.getUserMedia({video:true});
+  preview.srcObject = stream;
+  preview.onloadedmetadata = ()=>preview.play();
+  const cameraUtils = new Camera(preview, {
+    onFrame: async () => { await hands.send({image: preview}); },
+    width: 480, height: 360,
+  });
+  cameraUtils.start();
+}
+initCamera();
+
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
